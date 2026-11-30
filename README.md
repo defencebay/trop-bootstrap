@@ -98,6 +98,11 @@ must differ from the Go TOC/API and XMPP names. To enable Crisis during an upgra
 use the retained Go configuration as described in the
 [backend guide](https://github.com/defencebay/trop-infra/blob/master/docs/standalone-backends.md).
 
+Use `trop-bootstrap-go --settings FILE` to pass Go package settings and
+credential-file references to a compatible verified installer. The installer
+validates and retains the settings for later deployments. See the
+[Go Standalone settings format](https://github.com/defencebay/trop-infra/blob/master/docs/standalone-backends.md#go-site-settings).
+
 Go setup leaves hosts-file changes, system CA trust and global operator tools
 disabled; qualify these integrations separately before using the Python-oriented
 `trop`/doctor examples below for Go. Use the verified release's `trop-install.sh`
