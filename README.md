@@ -105,6 +105,9 @@ validates and retains the settings for later deployments. See the
 For settings that reference credentials, prepare the root-owned
 `/etc/trop/site-credentials` directory and its files before running the
 launcher. The same flow works on a fresh install and on an upgrade.
+Use `workloads.<name>.config` for application environment settings. Those
+settings use the workload's Kubernetes ConfigMap and can change on the same
+signed release.
 
 Go setup leaves hosts-file changes, system CA trust and global operator tools
 disabled; qualify these integrations separately before using the Python-oriented
