@@ -102,6 +102,9 @@ Use `trop-bootstrap-go --settings FILE` to pass Go package settings and
 credential-file references to a compatible verified installer. The installer
 validates and retains the settings for later deployments. See the
 [Go Standalone settings format](https://github.com/defencebay/trop-infra/blob/master/docs/standalone-backends.md#go-site-settings).
+For settings that reference credentials, prepare the root-owned
+`/etc/trop/site-credentials` directory and its files before running the
+launcher. The same flow works on a fresh install and on an upgrade.
 
 Go setup leaves hosts-file changes, system CA trust and global operator tools
 disabled; qualify these integrations separately before using the Python-oriented
