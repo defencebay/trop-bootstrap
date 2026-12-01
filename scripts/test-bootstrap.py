@@ -133,10 +133,16 @@ class BootstrapCacheTests(unittest.TestCase):
             "  setup-go) printf '%s\\n' \"$*\" >> \"$TEST_INSTALLER_LOG\"; exit 0 ;;\n"
             "  setup) ;;\n"
             "  installation-state) printf '%s\\n' \"${TEST_INSTALLATION_STATE:-fresh}\"; exit 0 ;;\n"
+            "  capabilities) printf '%s\\n' \"${TEST_INSTALLER_CAPABILITIES:-site-settings-v1}\"; exit 0 ;;\n"
             "  deploy|update) [ -f \"${2:-}\" ] || exit 21 ;;\n"
             "  *) exit 22 ;;\n"
             "esac\n"
-            "printf '%s\\n' \"$1\" >> \"$TEST_INSTALLER_LOG\"\n"
+            "action=$1; shift\n"
+            "while [ \"$#\" -gt 0 ]; do\n"
+            "  if [ \"$1\" = --settings ]; then action=\"$action --settings $2\"; shift; fi\n"
+            "  shift\n"
+            "done\n"
+            "printf '%s\\n' \"$action\" >> \"$TEST_INSTALLER_LOG\"\n"
         )
         installer.chmod(0o755)
         shutil.copy2(self.public_key, self.cache / "trop-release.pub")
@@ -415,6 +421,36 @@ class BootstrapCacheTests(unittest.TestCase):
         self.assertIn("Keeping the installed variant: go", output)
         self.assertIn("zarf-package-trop-platform-go-", output)
         self.assertEqual(self.installer_log.read_text().splitlines(), ["update"])
+
+    def test_go_settings_are_forwarded_on_fresh_install(self):
+        self.enable_go_cache()
+        settings = self.work / "site settings.yaml"
+        settings.write_text("variables: {}\n")
+        code = self.main_code(auto_install=True) + f' --settings "{settings}"'
+        status, output = self.run_main_tty(code=code)
+        self.assertEqual(status, 0, output)
+        self.assertEqual(self.installer_log.read_text().splitlines(), ["setup-go", f"deploy --settings {settings}"])
+
+    def test_go_settings_are_forwarded_on_upgrade(self):
+        self.enable_go_cache()
+        self.installed_fixture("go")
+        shutil.copytree(self.cache, self.system / "releases" / RELEASE)
+        settings = self.work / "site.yaml"
+        settings.write_text("secrets: {}\n")
+        code = self.main_code(auto_install=True, arguments=f'--release "$TEST_RELEASE" --settings "{settings}"')
+        status, output = self.run_main_tty(code=code)
+        self.assertEqual(status, 0, output)
+        self.assertEqual(self.installer_log.read_text().splitlines(), [f"update --settings {settings}"])
+
+    def test_go_settings_require_a_compatible_verified_installer(self):
+        self.enable_go_cache()
+        settings = self.work / "site.yaml"
+        settings.write_text("variables: {}\n")
+        code = "export TEST_INSTALLER_CAPABILITIES=config-apply-v1; " + self.main_code(auto_install=True)
+        status, output = self.run_main_tty(code=code + f' --settings "{settings}"')
+        self.assertNotEqual(status, 0, output)
+        self.assertIn("verified release does not support Go site settings", output)
+        self.assertFalse(self.installer_log.exists(), output)
 
     def test_go_entrypoint_rejects_python_before_installer(self):
         self.backend = "go"

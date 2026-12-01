@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 set -euo pipefail
 
-readonly TROP_BOOTSTRAP_VERSION="0.5.1"
+readonly TROP_BOOTSTRAP_VERSION="0.6.0"
 readonly BACKEND="python"
 readonly LAUNCHER_NAME="trop-bootstrap"
 # Bootstrap protocol v3 always uses this pinned client. The signed private
@@ -22,6 +22,7 @@ FETCH_ONLY="false"
 LIST_RELEASES="false"
 INSTALL_AFTER_FETCH=""
 EXISTING_CONFIG=""
+SITE_SETTINGS=""
 TEMP_DIRECTORY=""
 STAGING_PARENT=""
 STAGING_DIRECTORY=""
@@ -65,6 +66,7 @@ usage() {
   printf 'This launcher installs %s. Use the matching launcher for upgrades.\n' "$BACKEND"
   if [[ "$BACKEND" == go ]]; then
     printf 'Use --crisis-hostname HOST to enable bundled Crisis on a fresh Go installation.\n'
+    printf 'Use --settings FILE to apply Go site settings with a compatible release.\n'
   fi
   cat <<'EOF'
 Run without arguments in a terminal to open the guided installer.
@@ -796,14 +798,16 @@ print_setup_command() {
 print_deploy_command() {
   local package="$1" init_package="$2"
   if existing_install_detected; then
-    printf '  sudo ./trop-install.sh update %q\n' "$(basename "$package")"
+    printf '  sudo ./trop-install.sh update %q' "$(basename "$package")"
   elif is_system_destination; then
-    printf '  sudo ./trop-install.sh deploy %q --init-package %q\n' \
+    printf '  sudo ./trop-install.sh deploy %q --init-package %q' \
       "$(basename "$package")" "$(basename "$init_package")"
   else
-    printf '  ./trop-install.sh deploy %q --init-package %q\n' \
+    printf '  ./trop-install.sh deploy %q --init-package %q' \
       "$(basename "$package")" "$(basename "$init_package")"
   fi
+  if [[ -n "$SITE_SETTINGS" ]]; then printf ' --settings %q' "$SITE_SETTINGS"; fi
+  printf '\n'
 }
 
 offer_install() {
@@ -811,6 +815,10 @@ offer_install() {
   package="$DESTINATION/zarf-package-$(platform_name)-${architecture}-${RELEASE}.tar.zst"
   init_package="$(find "$DESTINATION" -maxdepth 1 -type f -name "zarf-init-${architecture}-*.tar.zst" -print -quit)"
   detect_installation_state
+  if [[ -n "$SITE_SETTINGS" ]]; then
+    (cd "$DESTINATION" && ./trop-install.sh capabilities | grep -Fxq site-settings-v1) ||
+      die "the verified release does not support Go site settings"
+  fi
 
   if [[ "$FETCH_ONLY" == "true" || "$INSTALL_AFTER_FETCH" == "false" || ! -t 0 ]]; then
     info "Fetch-only checkpoint reached; installer was not executed"
@@ -871,6 +879,7 @@ offer_install() {
     deploy_command=(./trop-install.sh update "$package")
     info "Updating the existing TROP installation"
   fi
+  if [[ -n "$SITE_SETTINGS" ]]; then deploy_command+=(--settings "$SITE_SETTINGS"); fi
   if is_system_destination; then
     (cd "$DESTINATION" && run_as_root "${deploy_command[@]}") || {
       printf '%s failed. Keep the existing config and resume with:\n  cd %q\n' "${apply_mode^}" "$DESTINATION"
@@ -896,6 +905,11 @@ parse_arguments() {
         CRISIS_HOSTNAME="$2"
         shift 2 ;;
       --config) [[ $# -ge 2 ]] || die "--config requires a value"; EXISTING_CONFIG="$2"; shift 2 ;;
+      --settings)
+        [[ "$BACKEND" == go ]] || die "--settings requires trop-bootstrap-go"
+        [[ -z "$SITE_SETTINGS" && $# -ge 2 && -n "$2" ]] || die "--settings requires one file"
+        SITE_SETTINGS="$2"
+        shift 2 ;;
       --token-stdin) TOKEN_STDIN="true"; shift ;;
       --fetch-only) FETCH_ONLY="true"; shift ;;
       --version) printf '%s\n' "$TROP_BOOTSTRAP_VERSION"; exit 0 ;;
@@ -921,6 +935,10 @@ finalize_options() {
     [[ -f "$EXISTING_CONFIG" && -r "$EXISTING_CONFIG" ]] || die "configuration file is not readable: $EXISTING_CONFIG"
     EXISTING_CONFIG="$(cd "$(dirname "$EXISTING_CONFIG")" && pwd)/$(basename "$EXISTING_CONFIG")"
   fi
+  if [[ -n "$SITE_SETTINGS" ]]; then
+    [[ -f "$SITE_SETTINGS" && -r "$SITE_SETTINGS" && ! -L "$SITE_SETTINGS" ]] || die "site settings must be a readable regular file"
+    SITE_SETTINGS="$(cd "$(dirname "$SITE_SETTINGS")" && pwd)/$(basename "$SITE_SETTINGS")"
+  fi
   [[ ! -L "$DESTINATION" ]] || die "destination is a symbolic link: $DESTINATION"
 }
 
@@ -930,6 +948,7 @@ main() {
   trap cleanup EXIT
   parse_arguments "$@"
   [[ "$LIST_RELEASES" != "true" || -z "$RELEASE" ]] || die "--list-releases cannot be combined with --release"
+  [[ "$LIST_RELEASES" != "true" || -z "$SITE_SETTINGS" ]] || die "--list-releases cannot be combined with --settings"
   [[ -z "$CRISIS_HOSTNAME" || ( "$LIST_RELEASES" != true && -z "$EXISTING_CONFIG" ) ]] ||
     die "--crisis-hostname cannot be combined with --list-releases or --config"
   for command in awk base64 cat cmp cp curl dirname find grep install mktemp mv readlink sed sha256sum sort tr; do
